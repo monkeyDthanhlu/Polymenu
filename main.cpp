@@ -7,7 +7,7 @@
 #include <dlfcn.h>
 #include <cstdint>
 #include <sys/mman.h>
-#include <cstdlib>
+#include <cstdio>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MenuMod", __VA_ARGS__)
 
@@ -17,7 +17,6 @@ static bool g_init = false;
 static int g_width = 0, g_height = 0;
 
 void DrawESP() {
-    // Lệnh test: Xóa sạch màn hình thành màu đỏ
     glClearColor(1.0f, 0.0f, 0.0f, 1.0f); 
     glClear(GL_COLOR_BUFFER_BIT); 
 }
@@ -28,45 +27,39 @@ EGLBoolean hook_eglSwapBuffers(EGLDisplay dpy, EGLSurface surf) {
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &g_height);
         g_init = true;
     }
-    
     DrawESP(); 
-
     return orig_eglSwapBuffers(dpy, surf);
 }
 
 void do_hook(void* target, void* replace) {
     uintptr_t page_start = (uintptr_t)target & ~(4096 - 1);
     mprotect((void*)page_start, 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
-    
     uint32_t* p = (uint32_t*)target;
-    p[0] = 0xE51FF004; // LDR PC, [PC, #-4]
+    p[0] = 0xE51FF004; 
     p[1] = (uint32_t)replace;
-    
     mprotect((void*)page_start, 4096, PROT_READ | PROT_EXEC);
     __builtin___clear_cache((char*)target, (char*)target + 8);
 }
 
 void* hook_thread(void*) {
-    // Tạo file test xem .so có load không
-    system("echo 'Menu Loaded' > /sdcard/menu_test.txt");
-    
     sleep(5); 
     
-    // Tìm địa chỉ chuẩn xác của eglSwapBuffers
-    void* addr = dlsym(RTLD_DEFAULT, "eglSwapBuffers");
-    if (!addr) {
-        void* handle = dlopen("libEGL.so", RTLD_NOW | RTLD_GLOBAL);
-        if (handle) {
-            addr = dlsym(handle, "eglSwapBuffers");
-        }
+    // Tạo file test bằng fopen để chắc chắn có quyền ghi
+    FILE* f = fopen("/sdcard/menu_test.txt", "w");
+    if (f) {
+        fprintf(f, "Menu Da Load Thanh Cong!\n");
+        fclose(f);
     }
     
-    if (addr) {
-        orig_eglSwapBuffers = (eglSwapBuffers_t)addr;
-        do_hook(addr, (void*)hook_eglSwapBuffers);
-        LOGI("Hook thành công!");
-    } else {
-        LOGI("Không tìm thấy eglSwapBuffers");
+    // Lấy địa chỉ hàm eglSwapBuffers
+    void* handle = dlopen("libEGL.so", RTLD_NOW | RTLD_GLOBAL);
+    if (handle) {
+        void* addr = dlsym(handle, "eglSwapBuffers");
+        if (addr) {
+            orig_eglSwapBuffers = (eglSwapBuffers_t)addr;
+            do_hook(addr, (void*)hook_eglSwapBuffers);
+            LOGI("Hook thanh cong!");
+        }
     }
     return nullptr;
 }
